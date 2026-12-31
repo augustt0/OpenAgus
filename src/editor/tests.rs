@@ -4809,11 +4809,12 @@ fn a_road_drawn_out_of_a_junction_becomes_a_fourth_arm() {
         r.expect("the plate")
     };
     eprintln!("plate at {centre:?} r {r}");
-    // out of the open (northern) side: from the plate's middle, and from near its edge
+    // out of the open (southern) side: from the plate's middle, from near its edge, where there
+    // is no road but the middle's, and beside its eastern arm, from the place on that arm
     for (dx, from) in [(0.0, 0.0), (0.0, -r * 0.7), (r * 0.9, -r * 0.5)] {
         click(&mut ed, &mut assets, centre.x + dx, centre.y + from);
         let start = ed.road_start.expect("a start").0.pos;
-        assert!((start.truncate() - centre).length() < 0.5, "from the plate's middle, not {start:?}");
+        assert!((start.truncate() - centre - DVec2::new(dx, 0.0)).length() < 0.5, "from the place aimed at on the plate's roads, not {start:?}");
         click(&mut ed, &mut assets, centre.x, centre.y - 90.0);
         ed.right_click();
         for _ in 0..50 { assets.poll(); ed.tick(&mut assets, 0.0, false); std::thread::sleep(std::time::Duration::from_millis(10)); }

@@ -20,6 +20,8 @@ struct Street {
     pts: Vec<(DVec2, f64)>,
     len: f64,
     half: f64,
+    /// How far its roadway reaches from its middle (m): `half` without the footways.
+    road: f64,
     z: Vec<(f64, f64)>,
 }
 
@@ -96,11 +98,15 @@ impl Editor {
         let mut pieces = Vec::new();
         let mut at: Side = if closed { (k, id, false) } else { (cur.0, cur.1, !cur.2) };
         let first = at.1;
-        let (mut pts, mut z, mut len, mut half) = (Vec::new(), Vec::new(), 0.0, 0.0f64);
+        let (mut pts, mut z, mut len, mut half, mut road) = (Vec::new(), Vec::new(), 0.0, 0.0f64, 0.0f64);
         for _ in 0..500 {
             let s = doc.spline(at.0, at.1)?;
             let c = omsi_geometry::SplineCurve::from_map(s, tile_origin(at.0));
-            half = half.max(assets.spline(&s.file)?.half_width as f64);
+            let m = assets.spline(&s.file)?;
+            half = half.max(m.half_width as f64);
+            // (its outermost lane and a gutter; without lanes, all of it)
+            let lanes = m.def.paths.iter().filter(|p| p.kind == 0).map(|p| (p.start[0].abs() + p.width * 0.5) as f64 + 0.5);
+            road = road.max(lanes.reduce(f64::max).map_or(m.half_width as f64, |r| r.min(m.half_width as f64)));
             // (`at.2`: entered at the spline's end, so run backwards)
             let n = if s.radius == 0.0 { (s.length / 20.0).ceil().max(1.0) } else { s.length.ceil().max(1.0) } as usize;
             for i in usize::from(!pts.is_empty())..=n {
@@ -116,7 +122,7 @@ impl Editor {
                 _ => break,
             }
         }
-        (pts.len() >= 2).then_some(Street { pieces, closed, pts, len, half, z })
+        (pts.len() >= 2).then_some(Street { pieces, closed, pts, len, half, road, z })
     }
 
     /// The level crossings on a street: from where to where along it.
@@ -422,9 +428,16 @@ impl Editor {
                         }
                         let (p, d) = st.at(from + sign * t);
                         let r = DVec2::new(d.y, -d.x);
-                        let free = [-1.0, 0.0, 1.0].iter().all(|e| {
-                            let q = p + r * st.half * *e;
-                            spans.keys().filter(|j| **j != i).all(|j| streets[*j].nearest(q).0 > streets[*j].half + 0.5)
+                        // (a road that runs on beside this one, only their footways over one another,
+                        // never gets any clearer of it: waited for, the junction took both in to
+                        // their ends)
+                        let beside = |j: usize| [t, (t + 10.0).min(most)].iter().all(|t| {
+                            let (p, d) = st.at(from + sign * t);
+                            let (gap, s) = streets[j].nearest(p);
+                            gap > (st.half + streets[j].road).max(st.road + streets[j].half) && streets[j].at(s).1.perp_dot(d).abs() < 0.05
+                        });
+                        let free = spans.keys().filter(|j| **j != i).all(|j| {
+                            [-1.0, 0.0, 1.0].iter().all(|e| streets[*j].nearest(p + r * st.half * *e).0 > streets[*j].half + 0.5) || beside(*j)
                         });
                         if free {
                             break;
@@ -835,7 +848,7 @@ impl Editor {
             return Vec::new();
         }
         let half = self.road_type.as_deref().and_then(|r| assets.spline(r)).map(|m| m.half_width as f64).unwrap_or(4.0);
-        let mut plan = Street { pieces: Vec::new(), closed: false, pts: Vec::new(), len: total, half, z: vec![(0.0, *z0), (total, *z1)] };
+        let mut plan = Street { pieces: Vec::new(), closed: false, pts: Vec::new(), len: total, half, road: half, z: vec![(0.0, *z0), (total, *z1)] };
         let mut at = 0.0;
         for s in segs {
             let n = if s.radius == 0.0 { 1 } else { s.length.ceil().max(1.0) as usize };

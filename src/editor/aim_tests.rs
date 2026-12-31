@@ -98,6 +98,22 @@ fn aims_to_look_at() {
     }
 }
 
+/// A street drawn across beside another, so near that their footways touch all the way, is an arm
+/// of the junction on both sides: the junction does not run on up the two of them to their ends.
+#[test]
+fn a_street_beside_another_is_not_swallowed_by_their_junction() {
+    let (mut ed, mut a, d) = net("beside", T);
+    let half = a.spline(ed.road_type.as_deref().unwrap()).unwrap().half_width as f64;
+    let x = 150.0 + 2.0 * half - 0.5;
+    road(&mut ed, &mut a, (x, 60.0), (x, 215.0));
+    assert_eq!(ed.own_plates().len(), 1, "one junction");
+    let doc = ed.doc.as_ref().unwrap();
+    for (n, p) in [("west", (110.0, 150.0)), ("east", (x + 40.0, 150.0)), ("the old street", (150.0, 190.0)), ("the new one north", (x, 190.0)), ("the new one south", (x, 110.0))] {
+        assert!(crate::switches::spline_at(doc, DVec2::new(p.0, p.1), 1.0).is_some(), "{n}: no road left at {p:?}");
+    }
+    let _ = std::fs::remove_dir_all(d);
+}
+
 /// Aimed beside the middle, the road goes there and every way through the junction is smooth
 /// and leads from a road to a road; aimed at the middle, it goes to the middle.
 #[test]
